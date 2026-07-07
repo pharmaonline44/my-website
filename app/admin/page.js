@@ -324,17 +324,54 @@ function ImportTab() {
 function EnquiriesTab() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [notifyCfg, setNotifyCfg] = useState(null);
+  const [retryingId, setRetryingId] = useState(null);
 
   const load = async () => {
     setLoading(true);
-    const r = await fetch('/api/admin/enquiries');
+    const [r, r2] = await Promise.all([
+      fetch('/api/admin/enquiries'),
+      fetch('/api/admin/notify/status'),
+    ]);
     const d = await r.json();
-    setItems(d.results || []); setLoading(false);
+    const d2 = await r2.json().catch(() => null);
+    setItems(d.results || []);
+    setNotifyCfg(d2);
+    setLoading(false);
   };
   useEffect(() => { load(); }, []);
 
+  const retry = async (id) => {
+    setRetryingId(id);
+    try {
+      const r = await fetch(`/api/admin/enquiries/${id}/retry-notify`, { method: 'POST' });
+      const d = await r.json();
+      if (d.status === 'sent') toast.success('Email sent');
+      else if (d.status === 'skipped') toast.warning('Skipped: ' + (d.error || 'RESEND_API_KEY not set'));
+      else toast.error('Failed: ' + (d.error || 'Unknown error'));
+      load();
+    } catch (e) { toast.error(e.message); } finally { setRetryingId(null); }
+  };
+
   return (
     <div>
+      {notifyCfg && (
+        <div className={`mb-3 rounded-xl border p-3 text-sm flex items-start gap-3 ${notifyCfg.configured ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+          <div className={`w-2 h-2 rounded-full mt-1.5 ${notifyCfg.configured ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+          <div className="flex-1">
+            {notifyCfg.configured ? (
+              <>
+                <b>Email notifications: LIVE</b> · via Resend · sending to <b>{notifyCfg.to}</b>
+              </>
+            ) : (
+              <>
+                <b>Email notifications: DISABLED</b> · Add <code className="bg-white/60 px-1 rounded">RESEND_API_KEY</code> to <code className="bg-white/60 px-1 rounded">.env</code> and restart. Enquiries are still saved here and can be retried after activation.
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-3">
         <div className="text-sm text-slate-500">{loading ? 'Loading…' : `${items.length} enquiries`}</div>
         <div className="flex items-center gap-2">
@@ -346,13 +383,22 @@ function EnquiriesTab() {
         {items.length === 0 && !loading && (<div className="text-center py-16 text-slate-400 bg-white border border-dashed rounded-xl">No enquiries yet</div>)}
         {items.map(e => (
           <div key={e.id} className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
                 <div className="font-semibold text-slate-900">{e.name} · <span className="text-teal-700">{e.store_name}</span></div>
                 <div className="text-xs text-slate-500 mt-0.5">{e.mobile} · {e.city} {e.gst ? `· GST: ${e.gst}` : ''}</div>
                 {e.remarks && <div className="text-xs text-slate-500 mt-1 italic">“{e.remarks}”</div>}
               </div>
-              <div className="text-[11px] text-slate-400">{new Date(e.created_at).toLocaleString()}</div>
+              <div className="flex items-center gap-2">
+                <NotifyBadge status={e.notification_status} err={e.notification_error} />
+                {(e.notification_status !== 'sent') && (
+                  <Button size="sm" variant="outline" disabled={retryingId === e.id} onClick={() => retry(e.id)} className="border-teal-300 text-teal-700 hover:bg-teal-50">
+                    {retryingId === e.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                    <span className="ml-1.5">{e.notification_status === 'sent' ? 'Resend' : 'Notify'}</span>
+                  </Button>
+                )}
+                <div className="text-[11px] text-slate-400 w-full sm:w-auto text-right">{new Date(e.created_at).toLocaleString()}</div>
+              </div>
             </div>
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {(e.items || []).map((it, idx) => (
@@ -367,6 +413,19 @@ function EnquiriesTab() {
         ))}
       </div>
     </div>
+  );
+}
+
+function NotifyBadge({ status, err }) {
+  const map = {
+    sent:    { cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', label: 'Email sent' },
+    pending: { cls: 'bg-slate-50 text-slate-700 border-slate-200',       label: 'Pending…' },
+    skipped: { cls: 'bg-amber-50 text-amber-800 border-amber-200',       label: 'Not configured' },
+    failed:  { cls: 'bg-rose-50 text-rose-700 border-rose-200',          label: 'Failed' },
+  };
+  const s = map[status] || map.pending;
+  return (
+    <span title={err || ''} className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${s.cls}`}>{s.label}</span>
   );
 }
 

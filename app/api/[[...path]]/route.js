@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { getDb, productDoc, makeSku } from '@/lib/db';
 import { FIRMS, norm, slugify } from '@/lib/seedData';
 import { makeSessionToken, verifySessionToken, sessionCookieOptions, COOKIE, isAdminAuthed } from '@/lib/auth';
+import { sendEnquiryNotification, isEmailConfigured } from '@/lib/notify';
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@12345';
 
@@ -181,6 +182,16 @@ export async function GET(request, ctx) {
       return NextResponse.json({ authed: ok });
     }
 
+    if (path === 'admin/notify/status') {
+      if (!(await isAdminAuthed())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json({
+        provider: 'resend',
+        configured: isEmailConfigured(),
+        to: process.env.NOTIFY_TO_EMAIL || 'Ankitkrgupta44@gmail.com',
+        from: process.env.NOTIFY_FROM_EMAIL || 'PRAKASH MEDS <onboarding@resend.dev>',
+      });
+    }
+
     if (path === 'admin/enquiries') {
       if (!(await isAdminAuthed())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       const items = await db.collection('enquiries').find({}, { projection: { _id: 0 } }).sort({ created_at: -1 }).limit(1000).toArray();
@@ -274,11 +285,33 @@ export async function POST(request, ctx) {
           qty: i.qty || 1,
         })),
         status: 'new',
-        notification_sent: false, // future email/whatsapp hook
+        notification_status: 'pending',
+        notification_error: null,
+        notification_sent_at: null,
+        notification_message_id: null,
         created_at: new Date(),
       };
       await db.collection('enquiries').insertOne(doc);
-      // TODO(Phase-2B): dispatch email via /lib/notify.js when configured
+      // Fire notification (non-blocking for the user response speed, but we await briefly)
+      try {
+        const notif = await sendEnquiryNotification(doc);
+        await db.collection('enquiries').updateOne(
+          { id: doc.id },
+          { $set: {
+              notification_status: notif.status,
+              notification_error: notif.error || null,
+              notification_sent_at: notif.sent_at || null,
+              notification_message_id: notif.message_id || null,
+              notification_provider: notif.provider || null,
+          } }
+        );
+      } catch (e) {
+        console.error('[enquiries] notify hook crashed:', e?.message);
+        await db.collection('enquiries').updateOne(
+          { id: doc.id },
+          { $set: { notification_status: 'failed', notification_error: e?.message || String(e) } }
+        );
+      }
       return NextResponse.json({ ok: true, id: doc.id, message: 'Enquiry received. Our team will contact you shortly.' });
     }
 
@@ -386,6 +419,24 @@ export async function POST(request, ctx) {
         }
       }
       return NextResponse.json({ ok: true, dry_run: dryRun, ...report });
+    }
+
+    if (path.startsWith('admin/enquiries/') && path.endsWith('/retry-notify')) {
+      const id = path.split('/')[2];
+      const enquiry = await db.collection('enquiries').findOne({ id }, { projection: { _id: 0 } });
+      if (!enquiry) return NextResponse.json({ error: 'Enquiry not found' }, { status: 404 });
+      const notif = await sendEnquiryNotification(enquiry);
+      await db.collection('enquiries').updateOne(
+        { id },
+        { $set: {
+            notification_status: notif.status,
+            notification_error: notif.error || null,
+            notification_sent_at: notif.sent_at || null,
+            notification_message_id: notif.message_id || null,
+            notification_provider: notif.provider || null,
+        } }
+      );
+      return NextResponse.json({ ok: notif.status === 'sent', ...notif });
     }
 
     if (path === 'admin/seed/wipe') {
