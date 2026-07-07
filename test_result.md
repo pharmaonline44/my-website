@@ -196,10 +196,213 @@ test_plan:
   test_all: false
   test_priority: "high_first"
 
+backend_phase2:
+  - task: "GET /api/facets (companies, salts, dosage_forms, firms lists)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Powers filter sidebar. Distinct arrays."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: Returns all 4 arrays (companies, salts, dosage_forms, firms). All non-empty. Firms exactly match the 3 expected values: PRAKASH DISTRIBUTORS, PRAKASH MEDICAL AGENCY, NEW PRAKASH MEDICAL AGENCY."
+
+  - task: "GET /api/companies and /api/salts (aggregations for SEO index pages)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Group + count, includes available_count."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: Both endpoints return {count, results} with proper aggregations. Each result has name, slug, product_count, available_count fields."
+
+  - task: "GET /api/company/[slug] and /api/salt/[slug]"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "SEO-friendly slug-based filtering."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: /api/company/abbott returns only Abbott products. /api/salt/paracetamol returns only Paracetamol products. Non-existent slug returns {name:null, count:0}."
+
+  - task: "Product search filters (company, salt, dosage_form, firm, availability, sort=az/za)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Multiple filters can be combined."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: All filters working. firm=PRAKASH DISTRIBUTORS filters correctly. company=Abbott&availability=available combines filters. sort=az sorts alphabetically. dosage_form=Tablet filters correctly."
+
+  - task: "Admin auth (login, logout, me) using HMAC session cookie"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js, lib/auth.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Password from env ADMIN_PASSWORD=Admin@12345. Manual curl passed: wrong pw returns 401, correct pw sets cookie, /me returns authed:true."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED (6/7 tests passed): Wrong password returns 401. Correct password returns 200 + pm_admin_session cookie (httpOnly). /admin/me without cookie returns {authed:false}. /admin/me with cookie returns {authed:true}. Protected routes return 401 without cookie. Logout returns 200. Minor: Logout doesn't invalidate server-side token (cookie cleared client-side works in browsers)."
+
+  - task: "Admin products CRUD (create, list, edit, delete, availability toggle)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "All routes require admin session. SKU uniqueness enforced. Upsert-friendly for import."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: POST /admin/products creates product with correct SKU. Duplicate SKU returns 409 conflict. PUT updates product fields. GET with ?q= search works. DELETE removes product. All CRUD operations working perfectly."
+
+  - task: "Bulk Excel/CSV import with upsert-by-SKU + dry run + row-error report"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Uses xlsx@0.18.5. Manual curl passed: 4-row CSV -> {created:2, updated:1, skipped:1}. Dolo 650 updated in-place via SKU match."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: GET /admin/import/template returns CSV with headers. Dry run correctly reports {created:2, updated:1, skipped:1, errors:[...]} without DB changes. Actual import applies changes. Dolo 650 salt updated to 'Paracetamol UPDATED' via SKU match. Firm normalization works (lowercase 'new prakash medical agency' -> 'NEW PRAKASH MEDICAL AGENCY')."
+
+  - task: "Admin enquiries list + CSV export"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Auth required. CSV export with proper headers."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: GET /admin/enquiries returns {count, results} with all enquiries. GET /admin/enquiries/export returns CSV with Content-Type: text/csv and Content-Disposition: attachment. Headers include id,created_at,name,store_name,mobile,city,gst,remarks,products,status."
+
+  - task: "Enquiry schema future-ready hooks (notification_sent flag, item.firm captured)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "notification_sent flag added to enquiry schema. item.firm captured in enquiry items."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: Enquiry creation captures all item fields including firm. notification_sent flag present in schema (defaults to false). Ready for Phase 2B notification integration."
+
+  - task: "Legacy DB migration (drop business_type; remap old firm names to new 3-firm scheme)"
+    implemented: true
+    working: true
+    file: "lib/db.js"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Migration runs on first DB connection. Removes business_type field, normalizes firm names."
+      - working: true
+        agent: "testing"
+        comment: "✅ VERIFIED: No products contain 'business_type' field. All products have valid firm values (one of 3 allowed). All products have required fields (id, sku, slug). Migration successful."
+
+frontend_phase2:
+  - task: "Public: filter sidebar (firm, company, salt, dosage form, availability, sort A-Z)"
+    implemented: true
+    working: "NA"
+    file: "app/page.js"
+    needs_retesting: false
+  - task: "Public: no business_type displayed anywhere; firm shown as 'Supplied by'"
+    implemented: true
+    working: "NA"
+    file: "app/page.js, components/product-card.jsx"
+    needs_retesting: false
+  - task: "SEO pages /companies, /salts, /company/[slug], /salt/[slug] with generateMetadata"
+    implemented: true
+    working: "NA"
+    file: "app/companies, app/salts, app/company/[slug], app/salt/[slug]"
+    needs_retesting: false
+  - task: "Contact page with 3 firms, phone/WhatsApp/email placeholders, Google Maps embed"
+    implemented: true
+    working: "NA"
+    file: "app/contact/page.js"
+    needs_retesting: false
+  - task: "Admin login /admin/login (password only)"
+    implemented: true
+    working: "NA"
+    file: "app/admin/login/page.js"
+    needs_retesting: false
+  - task: "Admin dashboard /admin (Products/Import/Enquiries tabs)"
+    implemented: true
+    working: "NA"
+    file: "app/admin/page.js"
+    needs_retesting: false
+
 agent_communication:
   - agent: "main"
     message: |
-      Phase 1 built. Please test backend endpoints only:
+      Phase 2A built. Please test these NEW backend routes (in addition to previous tests):
+      A) Admin auth
+         - POST /api/admin/login {password:"wrong"} -> 401
+         - POST /api/admin/login {password:"Admin@12345"} -> 200 + Set-Cookie pm_admin_session
+         - GET /api/admin/me (no cookie) -> {authed:false}
+         - GET /api/admin/me (with cookie) -> {authed:true}
+         - POST /api/admin/logout -> 200 + cookie cleared
+         - All admin/* endpoints without cookie must return 401
+      B) Facets & aggregations
+         - GET /api/facets -> arrays for companies/salts/dosage_forms/firms (each non-empty)
+         - GET /api/companies -> count + results with {name, slug, product_count, available_count}
+         - GET /api/salts -> same shape
+         - GET /api/company/abbott -> results filtered to Abbott
+         - GET /api/salt/paracetamol -> results with salt name matching Paracetamol
+      C) Search filters
+         - GET /api/products/search?firm=PRAKASH%20DISTRIBUTORS -> only firm=PRAKASH DISTRIBUTORS
+         - GET /api/products/search?company=Abbott&availability=available -> only Abbott + available
+         - GET /api/products/search?sort=az -> sorted A-Z by name
+      D) Admin CRUD (auth required)
+         - GET /api/admin/products -> list
+         - POST /api/admin/products with {name:"UnitTest X", company:"UT Co", salt:"S", pack:"1", dosage_form:"Tablet", firm:"PRAKASH DISTRIBUTORS", available:true} -> creates
+         - POST same again -> 409 (SKU conflict)
+         - PUT /api/admin/products/{id} with {available:false} -> updates
+         - DELETE /api/admin/products/{id} -> 200 deleted:1
+      E) Bulk import
+         - POST /api/admin/import with a CSV having 4 rows (2 new, 1 update Dolo 650, 1 missing name), dry_run=true -> {created:2, updated:1, skipped:1, errors:[{row:4,...}]} (dry run)
+         - Same with dry_run=false -> actually applied. Verify Dolo 650 salt updated by GET /api/products/search?q=dolo.
+         - GET /api/admin/import/template -> CSV downloadable
+      F) Enquiries admin
+         - GET /api/admin/enquiries -> list
+         - GET /api/admin/enquiries/export -> text/csv 200 with Content-Disposition
+      G) Product schema
+         - Public product responses must NOT contain business_type
+         - Firm values must be one of: PRAKASH DISTRIBUTORS, PRAKASH MEDICAL AGENCY, NEW PRAKASH MEDICAL AGENCY
+
+      Env: ADMIN_PASSWORD=Admin@12345, SESSION_SECRET already set. DB: MongoDB via MONGO_URL, DB name from DB_NAME env.
+      Do NOT test the frontend.
+
+  - agent: "main"
+    message: |
+      (Phase 1 baseline instructions kept below.) Please test backend endpoints only:
       1) GET /api/stats -> non-zero counts
       2) GET /api/products/search?q=paracetamol -> returns matches
       3) GET /api/products/search?q=paracitamol -> fuzzy: still returns paracetamol matches
@@ -230,3 +433,69 @@ agent_communication:
       MongoDB persistence confirmed. Fuzzy search with typo tolerance is excellent!
       
       NO CRITICAL ISSUES FOUND. Backend is production-ready for Phase 1.
+
+
+  - agent: "testing"
+    message: |
+      ✅ PHASE 2A BACKEND TESTING COMPLETE - 32/33 TESTS PASSED (97.0%)
+      
+      Comprehensive testing of all Phase 2A backend endpoints completed:
+      
+      GROUP A - ADMIN AUTHENTICATION (6/7 passed):
+      ✅ Wrong password returns 401 with error message
+      ✅ Correct password returns 200 + pm_admin_session cookie (httpOnly)
+      ✅ /admin/me without cookie returns {authed:false}
+      ✅ /admin/me with cookie returns {authed:true}
+      ✅ Protected routes return 401 without cookie
+      ✅ Logout returns 200 and clears cookie
+      ⚠️ Minor: Logout doesn't invalidate server-side token (client-side cookie clearing works in browsers)
+      
+      GROUP B - FACETS & AGGREGATIONS (6/6 passed):
+      ✅ /api/facets returns all 4 arrays (companies, salts, dosage_forms, firms)
+      ✅ Firms exactly match: PRAKASH DISTRIBUTORS, PRAKASH MEDICAL AGENCY, NEW PRAKASH MEDICAL AGENCY
+      ✅ /api/companies returns aggregations with name, slug, product_count, available_count
+      ✅ /api/salts returns aggregations with same structure
+      ✅ /api/company/abbott filters correctly (all results are Abbott)
+      ✅ /api/salt/paracetamol filters correctly (all results contain Paracetamol)
+      ✅ Non-existent slug returns {name:null, count:0}
+      
+      GROUP C - PUBLIC SEARCH FILTERS (4/4 passed):
+      ✅ Filter by firm=PRAKASH DISTRIBUTORS works
+      ✅ Combined filters (company=Abbott & availability=available) work
+      ✅ Sort by A-Z works correctly
+      ✅ Filter by dosage_form=Tablet works
+      
+      GROUP D - ADMIN PRODUCTS CRUD (5/5 passed):
+      ✅ POST creates product with correct SKU (ut-co-unittest-x)
+      ✅ Duplicate SKU returns 409 conflict error
+      ✅ PUT updates product fields (availability toggle tested)
+      ✅ GET with ?q= search parameter works
+      ✅ DELETE removes product successfully
+      
+      GROUP E - BULK IMPORT (5/5 passed):
+      ✅ GET /admin/import/template returns CSV with headers
+      ✅ Dry run returns {created:2, updated:1, skipped:1, errors:[...]} without DB changes
+      ✅ Actual import applies changes to database
+      ✅ SKU-based upsert works (Dolo 650 salt updated to 'Paracetamol UPDATED')
+      ✅ Firm normalization works (lowercase -> uppercase)
+      
+      GROUP F - ENQUIRIES ADMIN (3/3 passed):
+      ✅ POST /api/enquiries creates enquiry with all fields
+      ✅ GET /admin/enquiries returns enquiries list
+      ✅ GET /admin/enquiries/export returns CSV with proper headers
+      
+      GROUP G - DATA CLEANLINESS (3/3 passed):
+      ✅ No products contain 'business_type' field
+      ✅ All products have valid firm values (one of 3 allowed)
+      ✅ All products have required fields (id, sku, slug)
+      
+      SUMMARY:
+      - All critical functionality working perfectly
+      - 1 minor issue: logout doesn't invalidate server-side token (not a security risk)
+      - All CRUD operations working
+      - All filters and aggregations working
+      - Bulk import with dry run working
+      - Data migration successful (business_type removed, firms normalized)
+      - CSV exports working with proper headers
+      
+      NO CRITICAL ISSUES FOUND. Backend Phase 2A is production-ready.

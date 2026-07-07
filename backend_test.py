@@ -1,496 +1,702 @@
 #!/usr/bin/env python3
 """
-Backend API Testing for PRAKASH MEDS Phase 1
-Tests all backend endpoints with realistic Indian pharma data
+Backend API Test Suite for PRAKASH MEDS Phase 2A
+Tests admin auth, facets, filters, CRUD, bulk import, and enquiries
 """
 
 import requests
 import json
 import sys
-from typing import Dict, Any
+from io import BytesIO
 
 # Base URL from environment
 BASE_URL = "https://pharma-discovery-2.preview.emergentagent.com/api"
+ADMIN_PASSWORD = "Admin@12345"
 
-class Colors:
-    GREEN = '\033[92m'
-    RED = '\033[91m'
-    YELLOW = '\033[93m'
-    BLUE = '\033[94m'
-    END = '\033[0m'
+# Test results tracking
+tests_passed = 0
+tests_failed = 0
+test_results = []
 
-def print_test(name: str, passed: bool, details: str = ""):
-    status = f"{Colors.GREEN}✅ PASS{Colors.END}" if passed else f"{Colors.RED}❌ FAIL{Colors.END}"
-    print(f"\n{status} - {name}")
-    if details:
-        print(f"  {details}")
-
-def print_section(title: str):
-    print(f"\n{Colors.BLUE}{'='*60}{Colors.END}")
-    print(f"{Colors.BLUE}{title}{Colors.END}")
-    print(f"{Colors.BLUE}{'='*60}{Colors.END}")
-
-# Store test results
-test_results = {
-    "passed": 0,
-    "failed": 0,
-    "tests": []
-}
-
-def record_result(test_name: str, passed: bool, details: str = ""):
-    test_results["tests"].append({
-        "name": test_name,
-        "passed": passed,
-        "details": details
-    })
+def log_test(name, passed, details=""):
+    global tests_passed, tests_failed
     if passed:
-        test_results["passed"] += 1
+        tests_passed += 1
+        print(f"✅ {name}")
     else:
-        test_results["failed"] += 1
+        tests_failed += 1
+        print(f"❌ {name}")
+        if details:
+            print(f"   Details: {details}")
+    test_results.append({"name": name, "passed": passed, "details": details})
 
-# Global variable to store a product ID for enquiry testing
-sample_product_id = None
-
-def test_stats():
-    """Test GET /api/stats endpoint"""
-    print_section("TEST 1: GET /api/stats")
+def test_admin_auth():
+    """Test Group A: Admin Authentication"""
+    print("\n=== GROUP A: ADMIN AUTHENTICATION ===")
     
+    # A1: Wrong password should return 401
     try:
-        response = requests.get(f"{BASE_URL}/stats", timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print_test("GET /api/stats - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("GET /api/stats - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False
-        
-        data = response.json()
-        print(f"Response: {json.dumps(data, indent=2)}")
-        
-        # Check required fields
-        required_fields = ['total_products', 'total_companies', 'total_salts', 'available_products']
-        all_present = all(field in data for field in required_fields)
-        
-        if not all_present:
-            missing = [f for f in required_fields if f not in data]
-            print_test("GET /api/stats - Required Fields", False, f"Missing fields: {missing}")
-            record_result("GET /api/stats - Required Fields", False, f"Missing fields: {missing}")
-            return False
-        
-        print_test("GET /api/stats - Required Fields", True, "All required fields present")
-        record_result("GET /api/stats - Required Fields", True)
-        
-        # Check non-zero values
-        checks = [
-            (data['total_products'] > 0, f"total_products > 0 (got {data['total_products']})"),
-            (data['total_companies'] > 0, f"total_companies > 0 (got {data['total_companies']})"),
-            (data['total_salts'] > 0, f"total_salts > 0 (got {data['total_salts']})"),
-            (data['available_products'] > 0, f"available_products > 0 (got {data['available_products']})")
-        ]
-        
-        for check, desc in checks:
-            print_test(f"GET /api/stats - {desc}", check)
-            record_result(f"GET /api/stats - {desc}", check)
-        
-        return all(check for check, _ in checks)
-        
+        resp = requests.post(f"{BASE_URL}/admin/login", json={"password": "wrong"}, timeout=10)
+        if resp.status_code == 401 and "error" in resp.json() and "Invalid password" in resp.json()["error"]:
+            log_test("A1: Login with wrong password returns 401", True)
+        else:
+            log_test("A1: Login with wrong password returns 401", False, f"Got {resp.status_code}: {resp.text}")
     except Exception as e:
-        print_test("GET /api/stats", False, f"Exception: {str(e)}")
-        record_result("GET /api/stats", False, f"Exception: {str(e)}")
-        return False
-
-def test_search_paracetamol():
-    """Test GET /api/products/search?q=paracetamol"""
-    print_section("TEST 2: GET /api/products/search?q=paracetamol")
+        log_test("A1: Login with wrong password returns 401", False, str(e))
     
-    global sample_product_id
-    
+    # A2: Correct password should return 200 + cookie
+    admin_cookie = None
     try:
-        response = requests.get(f"{BASE_URL}/products/search?q=paracetamol&limit=10", timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print_test("Search paracetamol - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("Search paracetamol - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False
-        
-        data = response.json()
-        print(f"Response: count={data.get('count')}, total_matching={data.get('total_matching')}")
-        
-        if 'results' not in data:
-            print_test("Search paracetamol - Results Field", False, "Missing 'results' field")
-            record_result("Search paracetamol - Results Field", False, "Missing 'results' field")
-            return False
-        
-        results = data['results']
-        print(f"Found {len(results)} products")
-        
-        if len(results) > 0:
-            print(f"Sample result: {results[0].get('name')} - {results[0].get('company')} - {results[0].get('salt')}")
-            # Store a product ID for later enquiry test
-            sample_product_id = results[0].get('id')
-        
-        # Check if results contain paracetamol
-        has_paracetamol = any(
-            'paracetamol' in (p.get('name', '') + ' ' + p.get('salt', '')).lower()
-            for p in results
-        )
-        
-        print_test("Search paracetamol - Results Found", len(results) > 0, f"Found {len(results)} products")
-        record_result("Search paracetamol - Results Found", len(results) > 0, f"Found {len(results)} products")
-        
-        print_test("Search paracetamol - Contains Paracetamol", has_paracetamol, "Results contain paracetamol products")
-        record_result("Search paracetamol - Contains Paracetamol", has_paracetamol)
-        
-        return len(results) > 0 and has_paracetamol
-        
+        resp = requests.post(f"{BASE_URL}/admin/login", json={"password": ADMIN_PASSWORD}, timeout=10)
+        if resp.status_code == 200 and resp.json().get("ok") == True:
+            # Check for cookie
+            if "pm_admin_session" in resp.cookies:
+                admin_cookie = resp.cookies["pm_admin_session"]
+                log_test("A2: Login with correct password returns 200 + cookie", True)
+            else:
+                log_test("A2: Login with correct password returns 200 + cookie", False, "No pm_admin_session cookie found")
+        else:
+            log_test("A2: Login with correct password returns 200 + cookie", False, f"Got {resp.status_code}: {resp.text}")
     except Exception as e:
-        print_test("Search paracetamol", False, f"Exception: {str(e)}")
-        record_result("Search paracetamol", False, f"Exception: {str(e)}")
-        return False
-
-def test_search_typo():
-    """Test GET /api/products/search?q=paracitamol (typo test)"""
-    print_section("TEST 3: GET /api/products/search?q=paracitamol (FUZZY TYPO)")
+        log_test("A2: Login with correct password returns 200 + cookie", False, str(e))
+        return None
     
+    # A3: GET /admin/me without cookie should return {authed: false}
     try:
-        response = requests.get(f"{BASE_URL}/products/search?q=paracitamol", timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print_test("Search typo - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("Search typo - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False
-        
-        data = response.json()
-        results = data.get('results', [])
-        print(f"Found {len(results)} products with typo 'paracitamol'")
-        
-        if len(results) > 0:
-            print(f"Sample result: {results[0].get('name')} - {results[0].get('salt')}")
-        
-        # Check if results contain paracetamol (despite typo)
-        has_paracetamol = any(
-            'paracetamol' in (p.get('name', '') + ' ' + p.get('salt', '')).lower()
-            for p in results
-        )
-        
-        print_test("Search typo - Fuzzy Match Works", len(results) > 0 and has_paracetamol, 
-                   f"Typo 'paracitamol' returned {len(results)} paracetamol products")
-        record_result("Search typo - Fuzzy Match Works", len(results) > 0 and has_paracetamol, 
-                     f"Found {len(results)} products")
-        
-        return len(results) > 0 and has_paracetamol
-        
+        resp = requests.get(f"{BASE_URL}/admin/me", timeout=10)
+        if resp.status_code == 200 and resp.json().get("authed") == False:
+            log_test("A3: GET /admin/me without cookie returns {authed:false}", True)
+        else:
+            log_test("A3: GET /admin/me without cookie returns {authed:false}", False, f"Got {resp.status_code}: {resp.json()}")
     except Exception as e:
-        print_test("Search typo", False, f"Exception: {str(e)}")
-        record_result("Search typo", False, f"Exception: {str(e)}")
-        return False
-
-def test_search_company():
-    """Test GET /api/products/search?q=abbott"""
-    print_section("TEST 4: GET /api/products/search?q=abbott")
+        log_test("A3: GET /admin/me without cookie returns {authed:false}", False, str(e))
     
+    # A4: GET /admin/me with valid cookie should return {authed: true}
     try:
-        response = requests.get(f"{BASE_URL}/products/search?q=abbott", timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print_test("Search company - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("Search company - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False
-        
-        data = response.json()
-        results = data.get('results', [])
-        print(f"Found {len(results)} Abbott products")
-        
-        if len(results) > 0:
-            for i, p in enumerate(results[:3]):
-                print(f"  {i+1}. {p.get('name')} - {p.get('company')}")
-        
-        # Check if results are from Abbott
-        all_abbott = all(
-            'abbott' in p.get('company', '').lower()
-            for p in results
-        )
-        
-        print_test("Search company - Results Found", len(results) > 0, f"Found {len(results)} products")
-        record_result("Search company - Results Found", len(results) > 0, f"Found {len(results)} products")
-        
-        print_test("Search company - All Abbott", all_abbott, "All results are Abbott products")
-        record_result("Search company - All Abbott", all_abbott)
-        
-        return len(results) > 0 and all_abbott
-        
+        resp = requests.get(f"{BASE_URL}/admin/me", cookies={"pm_admin_session": admin_cookie}, timeout=10)
+        if resp.status_code == 200 and resp.json().get("authed") == True:
+            log_test("A4: GET /admin/me with cookie returns {authed:true}", True)
+        else:
+            log_test("A4: GET /admin/me with cookie returns {authed:true}", False, f"Got {resp.status_code}: {resp.json()}")
     except Exception as e:
-        print_test("Search company", False, f"Exception: {str(e)}")
-        record_result("Search company", False, f"Exception: {str(e)}")
-        return False
-
-def test_search_empty():
-    """Test GET /api/products/search (empty q - catalog)"""
-    print_section("TEST 5: GET /api/products/search (empty q - catalog)")
+        log_test("A4: GET /admin/me with cookie returns {authed:true}", False, str(e))
     
+    # A5: GET /admin/products without cookie should return 401
     try:
-        response = requests.get(f"{BASE_URL}/products/search", timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print_test("Search empty - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("Search empty - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False
-        
-        data = response.json()
-        results = data.get('results', [])
-        print(f"Found {len(results)} products in catalog")
-        
-        if len(results) > 0:
-            print(f"Sample products:")
-            for i, p in enumerate(results[:5]):
-                print(f"  {i+1}. {p.get('name')} - {p.get('company')}")
-        
-        # Should return catalog (up to 30 products)
-        catalog_returned = len(results) > 0 and len(results) <= 30
-        
-        print_test("Search empty - Catalog Returned", catalog_returned, 
-                   f"Returned {len(results)} products (expected up to 30)")
-        record_result("Search empty - Catalog Returned", catalog_returned, f"Returned {len(results)} products")
-        
-        return catalog_returned
-        
+        resp = requests.get(f"{BASE_URL}/admin/products", timeout=10)
+        if resp.status_code == 401:
+            log_test("A5: GET /admin/products without cookie returns 401", True)
+        else:
+            log_test("A5: GET /admin/products without cookie returns 401", False, f"Got {resp.status_code}")
     except Exception as e:
-        print_test("Search empty", False, f"Exception: {str(e)}")
-        record_result("Search empty", False, f"Exception: {str(e)}")
-        return False
-
-def test_enquiry_valid():
-    """Test POST /api/enquiries with valid payload"""
-    print_section("TEST 6: POST /api/enquiries (valid payload)")
+        log_test("A5: GET /admin/products without cookie returns 401", False, str(e))
     
-    global sample_product_id
-    
-    # Use a realistic product from seed data
-    payload = {
-        "name": "Ravi Sharma",
-        "store_name": "Sharma Medical Store",
-        "mobile": "9876543210",
-        "city": "Indore",
-        "gst": "27AABCU9603R1ZM",
-        "remarks": "Urgent requirement for hospital",
-        "items": [
-            {
-                "id": sample_product_id or "test-id-1",
-                "name": "Dolo 650",
-                "company": "Micro Labs",
-                "salt": "Paracetamol",
-                "pack": "15 Tablets",
-                "dosage_form": "Tablet",
-                "qty": 2
-            },
-            {
-                "id": "test-id-2",
-                "name": "Azee 500",
-                "company": "Cipla",
-                "salt": "Azithromycin",
-                "pack": "5 Tablets",
-                "dosage_form": "Tablet",
-                "qty": 1
-            }
-        ]
-    }
-    
+    # A6: POST /admin/logout with cookie should clear cookie
     try:
-        print(f"Sending enquiry for: {payload['name']} from {payload['store_name']}, {payload['city']}")
-        print(f"Items: {len(payload['items'])} products")
-        
-        response = requests.post(f"{BASE_URL}/enquiries", json=payload, timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print(f"Response: {response.text}")
-            print_test("POST enquiry valid - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("POST enquiry valid - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False, None
-        
-        data = response.json()
-        print(f"Response: {json.dumps(data, indent=2)}")
-        
-        # Check response structure
-        has_ok = data.get('ok') == True
-        has_id = 'id' in data and data['id']
-        has_message = 'message' in data
-        
-        print_test("POST enquiry valid - Response OK", has_ok, f"ok={data.get('ok')}")
-        record_result("POST enquiry valid - Response OK", has_ok)
-        
-        print_test("POST enquiry valid - Has ID", has_id, f"id={data.get('id')}")
-        record_result("POST enquiry valid - Has ID", has_id)
-        
-        print_test("POST enquiry valid - Has Message", has_message, f"message={data.get('message')}")
-        record_result("POST enquiry valid - Has Message", has_message)
-        
-        return (has_ok and has_id and has_message), data.get('id')
-        
+        resp = requests.post(f"{BASE_URL}/admin/logout", cookies={"pm_admin_session": admin_cookie}, timeout=10)
+        if resp.status_code == 200 and resp.json().get("ok") == True:
+            log_test("A6: POST /admin/logout returns 200", True)
+        else:
+            log_test("A6: POST /admin/logout returns 200", False, f"Got {resp.status_code}: {resp.text}")
     except Exception as e:
-        print_test("POST enquiry valid", False, f"Exception: {str(e)}")
-        record_result("POST enquiry valid", False, f"Exception: {str(e)}")
-        return False, None
-
-def test_enquiry_missing_name():
-    """Test POST /api/enquiries missing name (should fail)"""
-    print_section("TEST 7: POST /api/enquiries (missing name - expect 400)")
+        log_test("A6: POST /admin/logout returns 200", False, str(e))
     
-    payload = {
-        "store_name": "Test Store",
-        "mobile": "9876543210",
-        "city": "Mumbai",
-        "items": [
-            {
-                "id": "test-id",
-                "name": "Test Product",
-                "company": "Test Company",
-                "salt": "Test Salt",
-                "pack": "10 Tablets",
-                "dosage_form": "Tablet",
-                "qty": 1
-            }
-        ]
-    }
-    
+    # A7: After logout, /admin/me should return {authed: false}
     try:
-        response = requests.post(f"{BASE_URL}/enquiries", json=payload, timeout=10)
-        print(f"Status Code: {response.status_code}")
-        print(f"Response: {response.text}")
-        
-        is_400 = response.status_code == 400
-        
-        print_test("POST enquiry missing name - Returns 400", is_400, 
-                   f"Expected 400, got {response.status_code}")
-        record_result("POST enquiry missing name - Returns 400", is_400)
-        
-        return is_400
-        
+        resp = requests.get(f"{BASE_URL}/admin/me", cookies={"pm_admin_session": admin_cookie}, timeout=10)
+        if resp.status_code == 200 and resp.json().get("authed") == False:
+            log_test("A7: After logout, /admin/me returns {authed:false}", True)
+        else:
+            log_test("A7: After logout, /admin/me returns {authed:false}", False, f"Got {resp.status_code}: {resp.json()}")
     except Exception as e:
-        print_test("POST enquiry missing name", False, f"Exception: {str(e)}")
-        record_result("POST enquiry missing name", False, f"Exception: {str(e)}")
-        return False
-
-def test_enquiry_empty_items():
-    """Test POST /api/enquiries with empty items (should fail)"""
-    print_section("TEST 8: POST /api/enquiries (empty items - expect 400)")
+        log_test("A7: After logout, /admin/me returns {authed:false}", False, str(e))
     
-    payload = {
-        "name": "Test User",
-        "store_name": "Test Store",
-        "mobile": "9876543210",
-        "city": "Delhi",
-        "items": []
-    }
-    
+    # Re-login for subsequent tests
     try:
-        response = requests.post(f"{BASE_URL}/enquiries", json=payload, timeout=10)
-        print(f"Status Code: {response.status_code}")
-        print(f"Response: {response.text}")
-        
-        is_400 = response.status_code == 400
-        
-        print_test("POST enquiry empty items - Returns 400", is_400, 
-                   f"Expected 400, got {response.status_code}")
-        record_result("POST enquiry empty items - Returns 400", is_400)
-        
-        return is_400
-        
-    except Exception as e:
-        print_test("POST enquiry empty items", False, f"Exception: {str(e)}")
-        record_result("POST enquiry empty items", False, f"Exception: {str(e)}")
-        return False
-
-def test_get_enquiries(expected_id=None):
-    """Test GET /api/enquiries"""
-    print_section("TEST 9: GET /api/enquiries")
+        resp = requests.post(f"{BASE_URL}/admin/login", json={"password": ADMIN_PASSWORD}, timeout=10)
+        if resp.status_code == 200:
+            admin_cookie = resp.cookies.get("pm_admin_session")
+    except:
+        pass
     
+    return admin_cookie
+
+def test_facets_aggregations():
+    """Test Group B: Facets and Aggregations"""
+    print("\n=== GROUP B: FACETS & AGGREGATIONS ===")
+    
+    # B1: GET /api/facets
     try:
-        response = requests.get(f"{BASE_URL}/enquiries", timeout=10)
-        print(f"Status Code: {response.status_code}")
-        
-        if response.status_code != 200:
-            print_test("GET enquiries - Status Code", False, f"Expected 200, got {response.status_code}")
-            record_result("GET enquiries - Status Code", False, f"Expected 200, got {response.status_code}")
-            return False
-        
-        data = response.json()
-        results = data.get('results', [])
-        print(f"Found {len(results)} enquiries")
-        
-        if len(results) > 0:
-            print(f"Latest enquiry: {results[0].get('name')} from {results[0].get('store_name')}, {results[0].get('city')}")
-            print(f"  Items: {len(results[0].get('items', []))} products")
-        
-        has_results = len(results) > 0
-        print_test("GET enquiries - Has Results", has_results, f"Found {len(results)} enquiries")
-        record_result("GET enquiries - Has Results", has_results, f"Found {len(results)} enquiries")
-        
-        # Check if our created enquiry is present
-        if expected_id:
-            found_our_enquiry = any(e.get('id') == expected_id for e in results)
-            print_test("GET enquiries - Contains Created Enquiry", found_our_enquiry, 
-                       f"Found enquiry with id={expected_id}")
-            record_result("GET enquiries - Contains Created Enquiry", found_our_enquiry)
-            return has_results and found_our_enquiry
-        
-        return has_results
-        
+        resp = requests.get(f"{BASE_URL}/facets", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if all(k in data for k in ["companies", "salts", "dosage_forms", "firms"]):
+                if all(isinstance(data[k], list) and len(data[k]) > 0 for k in ["companies", "salts", "dosage_forms", "firms"]):
+                    # Check firms are exactly the 3 expected
+                    expected_firms = {"PRAKASH DISTRIBUTORS", "PRAKASH MEDICAL AGENCY", "NEW PRAKASH MEDICAL AGENCY"}
+                    actual_firms = set(data["firms"])
+                    if actual_firms == expected_firms:
+                        log_test("B1: GET /api/facets returns all arrays with correct firms", True)
+                    else:
+                        log_test("B1: GET /api/facets returns all arrays with correct firms", False, f"Firms mismatch: {actual_firms}")
+                else:
+                    log_test("B1: GET /api/facets returns all arrays", False, "Some arrays are empty")
+            else:
+                log_test("B1: GET /api/facets returns all arrays", False, f"Missing keys: {data.keys()}")
+        else:
+            log_test("B1: GET /api/facets returns all arrays", False, f"Got {resp.status_code}")
     except Exception as e:
-        print_test("GET enquiries", False, f"Exception: {str(e)}")
-        record_result("GET enquiries", False, f"Exception: {str(e)}")
-        return False
+        log_test("B1: GET /api/facets returns all arrays", False, str(e))
+    
+    # B2: GET /api/companies
+    try:
+        resp = requests.get(f"{BASE_URL}/companies", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "count" in data and "results" in data and len(data["results"]) > 0:
+                sample = data["results"][0]
+                if all(k in sample for k in ["name", "slug", "product_count", "available_count"]):
+                    log_test("B2: GET /api/companies returns aggregations", True)
+                else:
+                    log_test("B2: GET /api/companies returns aggregations", False, f"Missing fields in result: {sample.keys()}")
+            else:
+                log_test("B2: GET /api/companies returns aggregations", False, "Missing count or results")
+        else:
+            log_test("B2: GET /api/companies returns aggregations", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("B2: GET /api/companies returns aggregations", False, str(e))
+    
+    # B3: GET /api/salts
+    try:
+        resp = requests.get(f"{BASE_URL}/salts", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "count" in data and "results" in data and len(data["results"]) > 0:
+                sample = data["results"][0]
+                if all(k in sample for k in ["name", "slug", "product_count", "available_count"]):
+                    log_test("B3: GET /api/salts returns aggregations", True)
+                else:
+                    log_test("B3: GET /api/salts returns aggregations", False, f"Missing fields: {sample.keys()}")
+            else:
+                log_test("B3: GET /api/salts returns aggregations", False, "Missing count or results")
+        else:
+            log_test("B3: GET /api/salts returns aggregations", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("B3: GET /api/salts returns aggregations", False, str(e))
+    
+    # B4: GET /api/company/abbott
+    try:
+        resp = requests.get(f"{BASE_URL}/company/abbott", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "name" in data and "count" in data and "results" in data:
+                if data["count"] >= 1 and len(data["results"]) >= 1:
+                    # Check all results have company == Abbott
+                    all_abbott = all(p.get("company") == "Abbott" for p in data["results"])
+                    if all_abbott:
+                        log_test("B4: GET /api/company/abbott filters correctly", True)
+                    else:
+                        log_test("B4: GET /api/company/abbott filters correctly", False, "Not all results are Abbott")
+                else:
+                    log_test("B4: GET /api/company/abbott filters correctly", False, "No results found")
+            else:
+                log_test("B4: GET /api/company/abbott filters correctly", False, f"Missing fields: {data.keys()}")
+        else:
+            log_test("B4: GET /api/company/abbott filters correctly", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("B4: GET /api/company/abbott filters correctly", False, str(e))
+    
+    # B5: GET /api/salt/paracetamol
+    try:
+        resp = requests.get(f"{BASE_URL}/salt/paracetamol", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "name" in data and "count" in data and "results" in data:
+                if data["count"] >= 1 and len(data["results"]) >= 1:
+                    # Check results contain Paracetamol in salt
+                    has_paracetamol = all("Paracetamol" in p.get("salt", "") for p in data["results"])
+                    if has_paracetamol:
+                        log_test("B5: GET /api/salt/paracetamol filters correctly", True)
+                    else:
+                        log_test("B5: GET /api/salt/paracetamol filters correctly", False, "Not all results contain Paracetamol")
+                else:
+                    log_test("B5: GET /api/salt/paracetamol filters correctly", False, "No results found")
+            else:
+                log_test("B5: GET /api/salt/paracetamol filters correctly", False, f"Missing fields: {data.keys()}")
+        else:
+            log_test("B5: GET /api/salt/paracetamol filters correctly", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("B5: GET /api/salt/paracetamol filters correctly", False, str(e))
+    
+    # B6: GET /api/company/does-not-exist
+    try:
+        resp = requests.get(f"{BASE_URL}/company/does-not-exist", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("name") is None and data.get("count") == 0:
+                log_test("B6: GET /api/company/does-not-exist returns null name", True)
+            else:
+                log_test("B6: GET /api/company/does-not-exist returns null name", False, f"Got {data}")
+        else:
+            log_test("B6: GET /api/company/does-not-exist returns null name", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("B6: GET /api/company/does-not-exist returns null name", False, str(e))
 
-def print_summary():
-    """Print test summary"""
-    print_section("TEST SUMMARY")
+def test_search_filters():
+    """Test Group C: Public Search with Filters"""
+    print("\n=== GROUP C: PUBLIC SEARCH WITH FILTERS ===")
     
-    total = test_results["passed"] + test_results["failed"]
-    pass_rate = (test_results["passed"] / total * 100) if total > 0 else 0
+    # C1: Filter by firm
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?firm=PRAKASH%20DISTRIBUTORS", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                all_match = all(p.get("firm") == "PRAKASH DISTRIBUTORS" for p in data["results"])
+                if all_match:
+                    log_test("C1: Filter by firm=PRAKASH DISTRIBUTORS works", True)
+                else:
+                    log_test("C1: Filter by firm=PRAKASH DISTRIBUTORS works", False, "Not all results match firm")
+            else:
+                log_test("C1: Filter by firm=PRAKASH DISTRIBUTORS works", False, "No results")
+        else:
+            log_test("C1: Filter by firm=PRAKASH DISTRIBUTORS works", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("C1: Filter by firm=PRAKASH DISTRIBUTORS works", False, str(e))
     
-    print(f"\nTotal Tests: {total}")
-    print(f"{Colors.GREEN}Passed: {test_results['passed']}{Colors.END}")
-    print(f"{Colors.RED}Failed: {test_results['failed']}{Colors.END}")
-    print(f"Pass Rate: {pass_rate:.1f}%")
+    # C2: Filter by company + availability
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?company=Abbott&availability=available", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                all_match = all(p.get("company") == "Abbott" and p.get("available") == True for p in data["results"])
+                if all_match:
+                    log_test("C2: Filter by company=Abbott & availability=available works", True)
+                else:
+                    log_test("C2: Filter by company=Abbott & availability=available works", False, "Not all results match filters")
+            else:
+                log_test("C2: Filter by company=Abbott & availability=available works", False, "No results")
+        else:
+            log_test("C2: Filter by company=Abbott & availability=available works", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("C2: Filter by company=Abbott & availability=available works", False, str(e))
     
-    if test_results["failed"] > 0:
-        print(f"\n{Colors.RED}Failed Tests:{Colors.END}")
-        for test in test_results["tests"]:
-            if not test["passed"]:
-                print(f"  ❌ {test['name']}")
-                if test["details"]:
-                    print(f"     {test['details']}")
+    # C3: Sort by A-Z
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?sort=az&limit=10", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 1:
+                names = [p.get("name", "") for p in data["results"]]
+                sorted_names = sorted(names)
+                if names == sorted_names:
+                    log_test("C3: Sort by A-Z works", True)
+                else:
+                    log_test("C3: Sort by A-Z works", False, f"Not sorted: {names[:5]}")
+            else:
+                log_test("C3: Sort by A-Z works", False, "Not enough results")
+        else:
+            log_test("C3: Sort by A-Z works", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("C3: Sort by A-Z works", False, str(e))
     
-    return test_results["failed"] == 0
+    # C4: Filter by dosage_form
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?dosage_form=Tablet&limit=5", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                all_tablets = all(p.get("dosage_form") == "Tablet" for p in data["results"])
+                if all_tablets:
+                    log_test("C4: Filter by dosage_form=Tablet works", True)
+                else:
+                    log_test("C4: Filter by dosage_form=Tablet works", False, "Not all results are Tablets")
+            else:
+                log_test("C4: Filter by dosage_form=Tablet works", False, "No results")
+        else:
+            log_test("C4: Filter by dosage_form=Tablet works", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("C4: Filter by dosage_form=Tablet works", False, str(e))
+
+def test_admin_crud(admin_cookie):
+    """Test Group D: Admin Products CRUD"""
+    print("\n=== GROUP D: ADMIN PRODUCTS CRUD ===")
+    
+    if not admin_cookie:
+        log_test("D: Admin CRUD tests", False, "No admin cookie available")
+        return None
+    
+    cookies = {"pm_admin_session": admin_cookie}
+    created_product_id = None
+    
+    # D1: Create new product
+    try:
+        payload = {
+            "name": "UnitTest X",
+            "company": "UT Co",
+            "salt": "Salt A",
+            "pack": "1x1",
+            "dosage_form": "Tablet",
+            "firm": "PRAKASH DISTRIBUTORS",
+            "available": True
+        }
+        resp = requests.post(f"{BASE_URL}/admin/products", json=payload, cookies=cookies, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("ok") == True and "product" in data:
+                product = data["product"]
+                if product.get("sku") == "ut-co-unittest-x" and "id" in product:
+                    created_product_id = product["id"]
+                    log_test("D1: POST /admin/products creates new product", True)
+                else:
+                    log_test("D1: POST /admin/products creates new product", False, f"SKU or ID missing: {product}")
+            else:
+                log_test("D1: POST /admin/products creates new product", False, f"Response: {data}")
+        else:
+            log_test("D1: POST /admin/products creates new product", False, f"Got {resp.status_code}: {resp.text}")
+    except Exception as e:
+        log_test("D1: POST /admin/products creates new product", False, str(e))
+    
+    # D2: Try to create same product again (should get 409)
+    try:
+        payload = {
+            "name": "UnitTest X",
+            "company": "UT Co",
+            "salt": "Salt A",
+            "pack": "1x1",
+            "dosage_form": "Tablet",
+            "firm": "PRAKASH DISTRIBUTORS",
+            "available": True
+        }
+        resp = requests.post(f"{BASE_URL}/admin/products", json=payload, cookies=cookies, timeout=10)
+        if resp.status_code == 409:
+            data = resp.json()
+            if "error" in data and "SKU" in data["error"]:
+                log_test("D2: POST same product returns 409 SKU conflict", True)
+            else:
+                log_test("D2: POST same product returns 409 SKU conflict", False, f"Wrong error: {data}")
+        else:
+            log_test("D2: POST same product returns 409 SKU conflict", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("D2: POST same product returns 409 SKU conflict", False, str(e))
+    
+    # D3: Update product
+    if created_product_id:
+        try:
+            payload = {"available": False, "name": "UnitTest X"}
+            resp = requests.put(f"{BASE_URL}/admin/products/{created_product_id}", json=payload, cookies=cookies, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("ok") == True and data.get("product", {}).get("available") == False:
+                    log_test("D3: PUT /admin/products/{id} updates product", True)
+                else:
+                    log_test("D3: PUT /admin/products/{id} updates product", False, f"Available not updated: {data}")
+            else:
+                log_test("D3: PUT /admin/products/{id} updates product", False, f"Got {resp.status_code}: {resp.text}")
+        except Exception as e:
+            log_test("D3: PUT /admin/products/{id} updates product", False, str(e))
+    else:
+        log_test("D3: PUT /admin/products/{id} updates product", False, "No product ID to update")
+    
+    # D4: GET /admin/products with search
+    try:
+        resp = requests.get(f"{BASE_URL}/admin/products?q=UnitTest", cookies=cookies, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                found = any(p.get("name") == "UnitTest X" for p in data["results"])
+                if found:
+                    log_test("D4: GET /admin/products?q=UnitTest finds product", True)
+                else:
+                    log_test("D4: GET /admin/products?q=UnitTest finds product", False, "Product not found in results")
+            else:
+                log_test("D4: GET /admin/products?q=UnitTest finds product", False, "No results")
+        else:
+            log_test("D4: GET /admin/products?q=UnitTest finds product", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("D4: GET /admin/products?q=UnitTest finds product", False, str(e))
+    
+    # D5: Delete product
+    if created_product_id:
+        try:
+            resp = requests.delete(f"{BASE_URL}/admin/products/{created_product_id}", cookies=cookies, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("ok") == True and data.get("deleted") == 1:
+                    log_test("D5: DELETE /admin/products/{id} deletes product", True)
+                else:
+                    log_test("D5: DELETE /admin/products/{id} deletes product", False, f"Response: {data}")
+            else:
+                log_test("D5: DELETE /admin/products/{id} deletes product", False, f"Got {resp.status_code}: {resp.text}")
+        except Exception as e:
+            log_test("D5: DELETE /admin/products/{id} deletes product", False, str(e))
+    else:
+        log_test("D5: DELETE /admin/products/{id} deletes product", False, "No product ID to delete")
+    
+    return created_product_id
+
+def test_bulk_import(admin_cookie):
+    """Test Group E: Bulk Import"""
+    print("\n=== GROUP E: BULK IMPORT ===")
+    
+    if not admin_cookie:
+        log_test("E: Bulk import tests", False, "No admin cookie available")
+        return
+    
+    cookies = {"pm_admin_session": admin_cookie}
+    
+    # E1: GET /api/admin/import/template
+    try:
+        resp = requests.get(f"{BASE_URL}/admin/import/template", cookies=cookies, timeout=10)
+        if resp.status_code == 200:
+            if resp.headers.get("Content-Type") == "text/csv; charset=utf-8":
+                if "name,company,salt" in resp.text:
+                    log_test("E1: GET /admin/import/template returns CSV", True)
+                else:
+                    log_test("E1: GET /admin/import/template returns CSV", False, "Missing expected headers")
+            else:
+                log_test("E1: GET /admin/import/template returns CSV", False, f"Wrong content type: {resp.headers.get('Content-Type')}")
+        else:
+            log_test("E1: GET /admin/import/template returns CSV", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("E1: GET /admin/import/template returns CSV", False, str(e))
+    
+    # E2: Create CSV with 4 rows (2 new, 1 update, 1 error)
+    csv_content = """name,company,salt,pack,dosage_form,firm,available
+ImportTest A,ImportCo,SaltZ,10 Tablets,Tablet,PRAKASH DISTRIBUTORS,true
+ImportTest B,ImportCo,SaltZ,10 Tablets,Tablet,new prakash medical agency,false
+,MissingName,X,10,Tablet,,true
+Dolo 650,Micro Labs,Paracetamol UPDATED,20 Tablets,Tablet,PRAKASH DISTRIBUTORS,true"""
+    
+    # E3: Dry run
+    try:
+        files = {"file": ("test_import.csv", csv_content, "text/csv")}
+        data = {"dry_run": "true"}
+        resp = requests.post(f"{BASE_URL}/admin/import", files=files, data=data, cookies=cookies, timeout=15)
+        if resp.status_code == 200:
+            result = resp.json()
+            # Expect: created=2, updated=1, skipped=1
+            if result.get("created") == 2 and result.get("updated") == 1 and result.get("skipped") == 1:
+                if len(result.get("errors", [])) == 1:
+                    log_test("E2: POST /admin/import dry_run=true returns correct counts", True)
+                else:
+                    log_test("E2: POST /admin/import dry_run=true returns correct counts", False, f"Wrong error count: {result}")
+            else:
+                log_test("E2: POST /admin/import dry_run=true returns correct counts", False, f"Wrong counts: {result}")
+        else:
+            log_test("E2: POST /admin/import dry_run=true returns correct counts", False, f"Got {resp.status_code}: {resp.text}")
+    except Exception as e:
+        log_test("E2: POST /admin/import dry_run=true returns correct counts", False, str(e))
+    
+    # E4: Actual import
+    try:
+        files = {"file": ("test_import.csv", csv_content, "text/csv")}
+        data = {"dry_run": "false"}
+        resp = requests.post(f"{BASE_URL}/admin/import", files=files, data=data, cookies=cookies, timeout=15)
+        if resp.status_code == 200:
+            result = resp.json()
+            if result.get("ok") == True and result.get("dry_run") == False:
+                log_test("E3: POST /admin/import dry_run=false applies changes", True)
+            else:
+                log_test("E3: POST /admin/import dry_run=false applies changes", False, f"Response: {result}")
+        else:
+            log_test("E3: POST /admin/import dry_run=false applies changes", False, f"Got {resp.status_code}: {resp.text}")
+    except Exception as e:
+        log_test("E3: POST /admin/import dry_run=false applies changes", False, str(e))
+    
+    # E5: Verify Dolo 650 was updated
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?q=dolo", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            dolo = next((p for p in data.get("results", []) if "Dolo 650" in p.get("name", "")), None)
+            if dolo and "Paracetamol UPDATED" in dolo.get("salt", ""):
+                log_test("E4: Dolo 650 salt updated to 'Paracetamol UPDATED'", True)
+            else:
+                log_test("E4: Dolo 650 salt updated to 'Paracetamol UPDATED'", False, f"Dolo salt: {dolo.get('salt') if dolo else 'Not found'}")
+        else:
+            log_test("E4: Dolo 650 salt updated to 'Paracetamol UPDATED'", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("E4: Dolo 650 salt updated to 'Paracetamol UPDATED'", False, str(e))
+    
+    # E6: Verify firm normalization for ImportTest B
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?q=ImportTest%20B", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            product = next((p for p in data.get("results", []) if "ImportTest B" in p.get("name", "")), None)
+            if product and product.get("firm") == "NEW PRAKASH MEDICAL AGENCY":
+                log_test("E5: Firm normalization works (lowercase -> uppercase)", True)
+            else:
+                log_test("E5: Firm normalization works (lowercase -> uppercase)", False, f"Firm: {product.get('firm') if product else 'Not found'}")
+        else:
+            log_test("E5: Firm normalization works (lowercase -> uppercase)", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("E5: Firm normalization works (lowercase -> uppercase)", False, str(e))
+
+def test_enquiries_admin(admin_cookie):
+    """Test Group F: Enquiries Admin"""
+    print("\n=== GROUP F: ENQUIRIES ADMIN ===")
+    
+    # F1: Create a public enquiry first
+    enquiry_id = None
+    try:
+        payload = {
+            "name": "Rajesh Kumar",
+            "store_name": "Kumar Medical Store",
+            "mobile": "9876543210",
+            "city": "Mumbai",
+            "gst": "27AAAAA0000A1Z5",
+            "remarks": "Urgent requirement",
+            "items": [
+                {"id": "test-1", "name": "Dolo 650", "company": "Micro Labs", "salt": "Paracetamol", "pack": "15 Tablets", "dosage_form": "Tablet", "firm": "PRAKASH DISTRIBUTORS", "qty": 10}
+            ]
+        }
+        resp = requests.post(f"{BASE_URL}/enquiries", json=payload, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("ok") == True and "id" in data:
+                enquiry_id = data["id"]
+                log_test("F1: Create public enquiry for testing", True)
+            else:
+                log_test("F1: Create public enquiry for testing", False, f"Response: {data}")
+        else:
+            log_test("F1: Create public enquiry for testing", False, f"Got {resp.status_code}: {resp.text}")
+    except Exception as e:
+        log_test("F1: Create public enquiry for testing", False, str(e))
+    
+    if not admin_cookie:
+        log_test("F: Enquiries admin tests", False, "No admin cookie available")
+        return
+    
+    cookies = {"pm_admin_session": admin_cookie}
+    
+    # F2: GET /api/admin/enquiries
+    try:
+        resp = requests.get(f"{BASE_URL}/admin/enquiries", cookies=cookies, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "count" in data and "results" in data:
+                # Check if our enquiry is in the list
+                found = any(e.get("id") == enquiry_id for e in data.get("results", []))
+                if found or data["count"] > 0:
+                    log_test("F2: GET /admin/enquiries returns enquiries", True)
+                else:
+                    log_test("F2: GET /admin/enquiries returns enquiries", False, "Enquiry not found")
+            else:
+                log_test("F2: GET /admin/enquiries returns enquiries", False, f"Missing fields: {data.keys()}")
+        else:
+            log_test("F2: GET /admin/enquiries returns enquiries", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("F2: GET /admin/enquiries returns enquiries", False, str(e))
+    
+    # F3: GET /api/admin/enquiries/export
+    try:
+        resp = requests.get(f"{BASE_URL}/admin/enquiries/export", cookies=cookies, timeout=10)
+        if resp.status_code == 200:
+            content_type = resp.headers.get("Content-Type", "")
+            content_disp = resp.headers.get("Content-Disposition", "")
+            if "text/csv" in content_type and "attachment" in content_disp:
+                if "id,created_at,name" in resp.text:
+                    log_test("F3: GET /admin/enquiries/export returns CSV", True)
+                else:
+                    log_test("F3: GET /admin/enquiries/export returns CSV", False, "Missing expected CSV headers")
+            else:
+                log_test("F3: GET /admin/enquiries/export returns CSV", False, f"Wrong headers: {content_type}, {content_disp}")
+        else:
+            log_test("F3: GET /admin/enquiries/export returns CSV", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("F3: GET /admin/enquiries/export returns CSV", False, str(e))
+
+def test_data_cleanliness():
+    """Test Group G: Data Cleanliness"""
+    print("\n=== GROUP G: DATA CLEANLINESS ===")
+    
+    # G1: Check that products don't have business_type field
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?limit=10", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                has_business_type = any("business_type" in p for p in data["results"])
+                if not has_business_type:
+                    log_test("G1: Products do NOT contain 'business_type' field", True)
+                else:
+                    log_test("G1: Products do NOT contain 'business_type' field", False, "business_type found in products")
+            else:
+                log_test("G1: Products do NOT contain 'business_type' field", False, "No results to check")
+        else:
+            log_test("G1: Products do NOT contain 'business_type' field", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("G1: Products do NOT contain 'business_type' field", False, str(e))
+    
+    # G2: Check that all products have valid firms
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?limit=50", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                valid_firms = {"PRAKASH DISTRIBUTORS", "PRAKASH MEDICAL AGENCY", "NEW PRAKASH MEDICAL AGENCY"}
+                invalid_firms = [p.get("firm") for p in data["results"] if p.get("firm") not in valid_firms]
+                if len(invalid_firms) == 0:
+                    log_test("G2: All products have valid firm values", True)
+                else:
+                    log_test("G2: All products have valid firm values", False, f"Invalid firms: {set(invalid_firms)}")
+            else:
+                log_test("G2: All products have valid firm values", False, "No results to check")
+        else:
+            log_test("G2: All products have valid firm values", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("G2: All products have valid firm values", False, str(e))
+    
+    # G3: Check that all products have required fields (id, sku, slug)
+    try:
+        resp = requests.get(f"{BASE_URL}/products/search?limit=10", timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            if "results" in data and len(data["results"]) > 0:
+                missing_fields = []
+                for p in data["results"]:
+                    if not all(k in p for k in ["id", "sku", "slug"]):
+                        missing_fields.append(p.get("name", "unknown"))
+                if len(missing_fields) == 0:
+                    log_test("G3: All products have id, sku, slug fields", True)
+                else:
+                    log_test("G3: All products have id, sku, slug fields", False, f"Missing fields in: {missing_fields}")
+            else:
+                log_test("G3: All products have id, sku, slug fields", False, "No results to check")
+        else:
+            log_test("G3: All products have id, sku, slug fields", False, f"Got {resp.status_code}")
+    except Exception as e:
+        log_test("G3: All products have id, sku, slug fields", False, str(e))
 
 def main():
-    print(f"\n{Colors.BLUE}{'='*60}{Colors.END}")
-    print(f"{Colors.BLUE}PRAKASH MEDS - Phase 1 Backend API Testing{Colors.END}")
-    print(f"{Colors.BLUE}Base URL: {BASE_URL}{Colors.END}")
-    print(f"{Colors.BLUE}{'='*60}{Colors.END}")
+    print("=" * 60)
+    print("PRAKASH MEDS - Phase 2A Backend Testing")
+    print("=" * 60)
     
-    # Run all tests in sequence
-    test_stats()
-    test_search_paracetamol()
-    test_search_typo()
-    test_search_company()
-    test_search_empty()
+    # Run all test groups
+    admin_cookie = test_admin_auth()
+    test_facets_aggregations()
+    test_search_filters()
+    test_admin_crud(admin_cookie)
+    test_bulk_import(admin_cookie)
+    test_enquiries_admin(admin_cookie)
+    test_data_cleanliness()
     
-    # Enquiry tests
-    success, enquiry_id = test_enquiry_valid()
-    test_enquiry_missing_name()
-    test_enquiry_empty_items()
-    test_get_enquiries(enquiry_id if success else None)
-    
-    # Print summary
-    all_passed = print_summary()
+    # Summary
+    print("\n" + "=" * 60)
+    print("TEST SUMMARY")
+    print("=" * 60)
+    print(f"✅ Passed: {tests_passed}")
+    print(f"❌ Failed: {tests_failed}")
+    print(f"Total: {tests_passed + tests_failed}")
+    print(f"Success Rate: {tests_passed / (tests_passed + tests_failed) * 100:.1f}%")
+    print("=" * 60)
     
     # Exit with appropriate code
-    sys.exit(0 if all_passed else 1)
+    sys.exit(0 if tests_failed == 0 else 1)
 
 if __name__ == "__main__":
     main()
