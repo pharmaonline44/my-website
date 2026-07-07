@@ -1,0 +1,68 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 0 0% 100%;
+  --foreground: 200 20% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 200 20% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 200 20% 12%;
+  --primary: 174 72% 30%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 200 30% 96%;
+  --secondary-foreground: 200 20% 12%;
+  --muted: 200 20% 96%;
+  --muted-foreground: 200 10% 40%;
+  --accent: 174 60% 94%;
+  --accent-foreground: 174 72% 22%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 200 20% 90%;
+  --input: 200 20% 90%;
+  --ring: 174 72% 30%;
+  --radius: 0.75rem;
+}
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: #ffffff;
+  color: hsl(var(--foreground));
+}
+
+.hero-gradient {
+  background:
+    radial-gradient(1200px 500px at 50% -10%, rgba(20, 184, 166, 0.18), transparent 60%),
+    radial-gradient(800px 400px at 90% 10%, rgba(56, 189, 248, 0.12), transparent 60%),
+    linear-gradient(180deg, #f8fbfb 0%, #ffffff 100%);
+}
+
+.medical-pattern {
+  background-image:
+    linear-gradient(rgba(15, 118, 110, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 118, 110, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.card-shadow {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -8px rgba(15, 118, 110, 0.08);
+}
+
+.card-shadow:hover {
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.06), 0 20px 40px -12px rgba(15, 118, 110, 0.15);
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fade-in-up { animation: fadeInUp 0.4s ease-out both; }
+
+/* subtle scrollbar */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(15, 118, 110, 0.2); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(15, 118, 110, 0.35); }
