@@ -2,39 +2,22 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { Search, ShieldCheck, Truck, Building2, Layers, Sparkles, TrendingUp, ShoppingCart, X, Send, Loader2, Phone, Mail, MapPin, Plus, Minus, Trash2, SlidersHorizontal, Filter } from 'lucide-react';
+import { Search, ShieldCheck, Truck, Building2, Layers, Sparkles, TrendingUp, ShoppingCart, X, Send, Loader2, Plus, Minus, Trash2, SlidersHorizontal, Filter, Award, HeartHandshake, Star, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Card } from '@/components/ui/card';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from '@/components/ui/sheet';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { SiteHeader, SiteFooter } from '@/components/site-chrome';
 import { ProductCard } from '@/components/product-card';
 
-const TRUST = [
-  { icon: ShieldCheck, label: '35+ Years of Trust' },
-  { icon: Layers, label: 'Thousands of Products' },
-  { icon: Building2, label: 'Three Distribution Firms' },
-  { icon: Truck, label: 'Nationwide Reach' },
-  { icon: Sparkles, label: 'Trusted by Pharmacies' },
-];
+const ICONS = { ShieldCheck, Layers, Building2, Truck, Sparkles, TrendingUp, Award, HeartHandshake, Star, Zap };
 
-const QUICK_LINKS = [
-  { icon: Building2, label: 'Browse Companies', hint: 'Abbott, Torrent, Mankind…', href: '/companies' },
-  { icon: Layers, label: 'Browse Salts', hint: 'Paracetamol, Cefixime…', href: '/salts' },
-  { icon: Sparkles, label: 'New Arrivals', hint: 'Latest additions', href: '#results' },
-  { icon: TrendingUp, label: 'Fast Moving', hint: 'Top pharmacy picks', href: '#results' },
-];
-
-function useDebounced(value, delay = 180) {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), delay); return () => clearTimeout(t); }, [value, delay]);
-  return v;
-}
+function useDebounced(value, delay = 180) { const [v, setV] = useState(value); useEffect(() => { const t = setTimeout(() => setV(value), delay); return () => clearTimeout(t); }, [value, delay]); return v; }
 
 function App() {
+  const [settings, setSettings] = useState(null);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 180);
   const [results, setResults] = useState([]);
@@ -52,6 +35,7 @@ function App() {
   const searchRef = useRef(null);
 
   useEffect(() => {
+    fetch('/api/settings').then(r => r.json()).then(setSettings).catch(() => {});
     fetch('/api/stats').then(r => r.json()).then(setStats).catch(() => {});
     fetch('/api/facets').then(r => r.json()).then(setFacets).catch(() => {});
   }, []);
@@ -77,18 +61,13 @@ function App() {
   const cartIds = useMemo(() => new Set(cart.map(c => c.id)), [cart]);
   const activeFilterCount = useMemo(() => Object.values(filters).filter(v => v && v !== 'relevance').length, [filters]);
 
-  const addToCart = useCallback((p) => {
-    setCart(prev => (prev.find(x => x.id === p.id) ? prev : [...prev, { ...p, qty: 1 }]));
-    toast.success(`${p.name} added to enquiry`);
-  }, []);
+  const addToCart = useCallback((p) => { setCart(prev => (prev.find(x => x.id === p.id) ? prev : [...prev, { ...p, qty: 1 }])); toast.success(`${p.name} added to enquiry`); }, []);
   const removeFromCart = useCallback((id) => setCart(prev => prev.filter(x => x.id !== id)), []);
   const updateQty = (id, delta) => setCart(prev => prev.map(x => x.id === id ? { ...x, qty: Math.max(1, (x.qty || 1) + delta) } : x));
   const resetFilters = () => setFilters({ company: '', salt: '', dosage_form: '', firm: '', availability: '', sort: 'relevance' });
 
   const submitEnquiry = async () => {
-    if (!form.name.trim() || !form.store_name.trim() || !form.mobile.trim() || !form.city.trim()) {
-      toast.error('Please fill Name, Store, Mobile and City'); return;
-    }
+    if (!form.name.trim() || !form.store_name.trim() || !form.mobile.trim() || !form.city.trim()) { toast.error('Please fill Name, Store, Mobile and City'); return; }
     if (!/^[0-9+\-\s]{7,15}$/.test(form.mobile.trim())) { toast.error('Please enter a valid mobile number'); return; }
     setSubmitting(true);
     try {
@@ -101,38 +80,37 @@ function App() {
     } catch (e) { toast.error(e.message); } finally { setSubmitting(false); }
   };
 
-  const scrollToResults = () => {
-    document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    searchRef.current?.focus();
-  };
+  const scrollToResults = () => { document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); searchRef.current?.focus(); };
 
   const CartButton = (
     <Button onClick={() => setCartOpen(true)} variant="outline" className="border-teal-300 text-teal-700 hover:bg-teal-50 relative">
       <ShoppingCart className="w-4 h-4 mr-2" />Enquiry Cart
-      {cart.length > 0 && (
-        <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-teal-600 text-white text-xs font-semibold flex items-center justify-center">{cart.length}</span>
-      )}
+      {cart.length > 0 && (<span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-teal-600 text-white text-xs font-semibold flex items-center justify-center">{cart.length}</span>)}
     </Button>
   );
+
+  const hero = settings?.hero || {};
+  const trustBadges = settings?.trust_badges?.length ? settings.trust_badges : [];
+  const quickLinks = settings?.quick_links?.length ? settings.quick_links : [];
 
   return (
     <div className="min-h-screen bg-white">
       <SiteHeader>{CartButton}</SiteHeader>
 
       {/* Hero */}
-      <section className="hero-gradient relative">
+      <section className="hero-gradient relative" style={hero.background_image_url ? { backgroundImage: `linear-gradient(rgba(255,255,255,.85), rgba(255,255,255,.85)), url(${hero.background_image_url})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
         <div className="medical-pattern absolute inset-0 opacity-60 pointer-events-none" />
         <div className="relative max-w-5xl mx-auto px-4 md:px-6 pt-14 md:pt-20 pb-12 md:pb-16 text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-teal-200 shadow-sm text-xs text-teal-800 font-medium mb-6 fade-in-up">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            B2B Only · Retail Stores · Hospitals · Nursing Homes · Clinics
-          </div>
+          {hero.badge_text && (
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-teal-200 shadow-sm text-xs text-teal-800 font-medium mb-6 fade-in-up">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              {hero.badge_text}
+            </div>
+          )}
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-extrabold tracking-tight text-slate-900 fade-in-up">
-            PRAKASH <span className="bg-gradient-to-r from-teal-600 to-emerald-500 bg-clip-text text-transparent">MEDS</span>
+            {(() => { const t = hero.title || 'PRAKASH MEDS'; const parts = t.split(' '); if (parts.length >= 2) return <>{parts[0]} <span className="bg-gradient-to-r from-teal-600 to-emerald-500 bg-clip-text text-transparent">{parts.slice(1).join(' ')}</span></>; return t; })()}
           </h1>
-          <p className="mt-4 text-base md:text-lg text-slate-600 max-w-2xl mx-auto fade-in-up">
-            Trusted Pharmaceutical Distribution Since 35+ Years — Discover our complete product portfolio and send enquiries in seconds.
-          </p>
+          {hero.subtitle && (<p className="mt-4 text-base md:text-lg text-slate-600 max-w-2xl mx-auto fade-in-up">{hero.subtitle}</p>)}
 
           <div className="mt-8 max-w-3xl mx-auto fade-in-up">
             <div className="relative group">
@@ -153,27 +131,37 @@ function App() {
             </div>
           </div>
 
-          <div className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-3 max-w-3xl mx-auto">
-            {QUICK_LINKS.map((l, i) => (
-              <Link key={l.label} href={l.href} className="group text-left p-4 rounded-xl bg-white border border-slate-200 hover:border-teal-300 card-shadow transition fade-in-up" style={{ animationDelay: `${i * 60}ms` }}>
-                <l.icon className="w-5 h-5 text-teal-600 mb-2" />
-                <div className="text-sm font-semibold text-slate-900">{l.label}</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">{l.hint}</div>
-              </Link>
-            ))}
-          </div>
+          {quickLinks.length > 0 && (
+            <div className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-3 max-w-3xl mx-auto">
+              {quickLinks.map((l, i) => {
+                const Icon = ICONS[l.icon] || Sparkles;
+                return (
+                  <Link key={i} href={l.href || '#results'} className="group text-left p-4 rounded-xl bg-white border border-slate-200 hover:border-teal-300 card-shadow transition fade-in-up" style={{ animationDelay: `${i * 60}ms` }}>
+                    <Icon className="w-5 h-5 text-teal-600 mb-2" />
+                    <div className="text-sm font-semibold text-slate-900">{l.label}</div>
+                    {l.hint && <div className="text-[11px] text-slate-500 mt-0.5">{l.hint}</div>}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        <div className="relative border-t border-slate-200/70 bg-white/60 backdrop-blur">
-          <div className="max-w-6xl mx-auto px-4 md:px-6 py-5 grid grid-cols-2 md:grid-cols-5 gap-4">
-            {TRUST.map((t) => (
-              <div key={t.label} className="flex items-center gap-2.5 text-slate-700">
-                <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center"><t.icon className="w-4 h-4 text-teal-700" /></div>
-                <div className="text-[13px] font-medium">{t.label}</div>
-              </div>
-            ))}
+        {trustBadges.length > 0 && (
+          <div className="relative border-t border-slate-200/70 bg-white/60 backdrop-blur">
+            <div className="max-w-6xl mx-auto px-4 md:px-6 py-5 grid grid-cols-2 md:grid-cols-5 gap-4">
+              {trustBadges.map((t, i) => {
+                const Icon = ICONS[t.icon] || ShieldCheck;
+                return (
+                  <div key={i} className="flex items-center gap-2.5 text-slate-700">
+                    <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center"><Icon className="w-4 h-4 text-teal-700" /></div>
+                    <div className="text-[13px] font-medium">{t.label}</div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       {stats && (
@@ -187,22 +175,18 @@ function App() {
         </section>
       )}
 
-      {/* Results with Filter Sidebar */}
       <section id="results" className="max-w-7xl mx-auto px-4 md:px-6 pb-20">
         <div className="flex items-end justify-between mb-4 gap-3">
           <div>
             <h2 className="text-xl md:text-2xl font-bold text-slate-900">{dq ? `Results for “${dq}”` : 'Featured Catalog'}</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
-              {loading ? 'Searching…' : `${totalMatching} product${totalMatching === 1 ? '' : 's'} found · showing ${results.length}`}
-            </p>
+            <p className="text-sm text-slate-500 mt-0.5">{loading ? 'Searching…' : `${totalMatching} product${totalMatching === 1 ? '' : 's'} found · showing ${results.length}`}</p>
           </div>
           <div className="flex items-center gap-2">
             <button className="lg:hidden inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-teal-300" onClick={() => setFiltersOpen(true)}>
               <SlidersHorizontal className="w-4 h-4" />Filters
               {activeFilterCount > 0 && <span className="ml-1 bg-teal-600 text-white text-[10px] rounded-full px-1.5">{activeFilterCount}</span>}
             </button>
-            <select value={filters.sort} onChange={(e) => setFilters(f => ({ ...f, sort: e.target.value }))}
-              className="text-sm rounded-lg border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:border-teal-400">
+            <select value={filters.sort} onChange={(e) => setFilters(f => ({ ...f, sort: e.target.value }))} className="text-sm rounded-lg border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:border-teal-400">
               <option value="relevance">Relevance</option>
               <option value="az">A – Z</option>
               <option value="za">Z – A</option>
@@ -221,9 +205,7 @@ function App() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              {results.map((p) => (
-                <ProductCard key={p.id} p={p} inCart={cartIds.has(p.id)} onAdd={() => addToCart(p)} onRemove={() => removeFromCart(p.id)} />
-              ))}
+              {results.map((p) => (<ProductCard key={p.id} p={p} inCart={cartIds.has(p.id)} onAdd={() => addToCart(p)} onRemove={() => removeFromCart(p.id)} />))}
             </div>
           )}
         </div>
@@ -231,7 +213,6 @@ function App() {
 
       <SiteFooter />
 
-      {/* Floating cart FAB (mobile) */}
       {cart.length > 0 && (
         <button onClick={() => setCartOpen(true)} className="md:hidden fixed bottom-5 right-5 bg-teal-600 text-white rounded-full h-14 w-14 shadow-xl flex items-center justify-center z-50">
           <ShoppingCart className="w-5 h-5" />
@@ -239,27 +220,19 @@ function App() {
         </button>
       )}
 
-      {/* Mobile filter drawer */}
       <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
         <SheetContent side="left" className="w-full sm:max-w-sm">
           <SheetHeader><SheetTitle>Filters</SheetTitle></SheetHeader>
-          <div className="mt-4">
-            <FilterSidebar filters={filters} setFilters={setFilters} facets={facets} onReset={resetFilters} />
-          </div>
+          <div className="mt-4"><FilterSidebar filters={filters} setFilters={setFilters} facets={facets} onReset={resetFilters} /></div>
         </SheetContent>
       </Sheet>
 
-      {/* Cart Drawer */}
       <Sheet open={cartOpen} onOpenChange={setCartOpen}>
         <SheetContent className="w-full sm:max-w-md flex flex-col">
           <SheetHeader><SheetTitle>Enquiry Cart ({cart.length})</SheetTitle></SheetHeader>
           <div className="flex-1 overflow-y-auto -mx-6 px-6 py-2 space-y-2">
             {cart.length === 0 ? (
-              <div className="text-center py-16 text-sm text-slate-500">
-                <ShoppingCart className="w-10 h-10 mx-auto mb-3 text-slate-300" />
-                Your enquiry cart is empty.
-                <div className="mt-1 text-xs">Add products from the catalog to send an enquiry.</div>
-              </div>
+              <div className="text-center py-16 text-sm text-slate-500"><ShoppingCart className="w-10 h-10 mx-auto mb-3 text-slate-300" />Your enquiry cart is empty.<div className="mt-1 text-xs">Add products from the catalog to send an enquiry.</div></div>
             ) : cart.map(item => (
               <div key={item.id} className="border border-slate-200 rounded-lg p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -282,14 +255,11 @@ function App() {
             ))}
           </div>
           <SheetFooter className="pt-3 border-t">
-            <Button disabled={cart.length === 0} onClick={() => setDialogOpen(true)} className="w-full bg-teal-600 hover:bg-teal-700 h-11">
-              <Send className="w-4 h-4 mr-2" /> Send Enquiry
-            </Button>
+            <Button disabled={cart.length === 0} onClick={() => setDialogOpen(true)} className="w-full bg-teal-600 hover:bg-teal-700 h-11"><Send className="w-4 h-4 mr-2" /> Send Enquiry</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
 
-      {/* Enquiry Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>Send Enquiry ({cart.length} products)</DialogTitle></DialogHeader>
@@ -303,9 +273,7 @@ function App() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button disabled={submitting} onClick={submitEnquiry} className="bg-teal-600 hover:bg-teal-700">
-              {submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Submitting…</> : <><Send className="w-4 h-4 mr-2" /> Submit Enquiry</>}
-            </Button>
+            <Button disabled={submitting} onClick={submitEnquiry} className="bg-teal-600 hover:bg-teal-700">{submitting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Submitting…</> : <><Send className="w-4 h-4 mr-2" /> Submit Enquiry</>}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -313,18 +281,10 @@ function App() {
   );
 }
 
-function Field({ label, children, className = '' }) {
-  return (<label className={`text-sm ${className}`}><div className="text-xs font-medium text-slate-600 mb-1">{label}</div>{children}</label>);
-}
+function Field({ label, children, className = '' }) { return (<label className={`text-sm ${className}`}><div className="text-xs font-medium text-slate-600 mb-1">{label}</div>{children}</label>); }
 function StatCard({ label, value, accent }) {
-  return (
-    <div className={`rounded-xl border p-4 ${accent ? 'bg-teal-50 border-teal-200' : 'bg-white border-slate-200'} card-shadow`}>
-      <div className={`text-2xl font-extrabold ${accent ? 'text-teal-700' : 'text-slate-900'}`}>{value}</div>
-      <div className="text-[11px] uppercase tracking-wide text-slate-500 mt-1">{label}</div>
-    </div>
-  );
+  return (<div className={`rounded-xl border p-4 ${accent ? 'bg-teal-50 border-teal-200' : 'bg-white border-slate-200'} card-shadow`}><div className={`text-2xl font-extrabold ${accent ? 'text-teal-700' : 'text-slate-900'}`}>{value}</div><div className="text-[11px] uppercase tracking-wide text-slate-500 mt-1">{label}</div></div>);
 }
-
 function FilterSidebar({ filters, setFilters, facets, onReset, className = '' }) {
   const set = (k, v) => setFilters(f => ({ ...f, [k]: v }));
   return (
@@ -333,8 +293,7 @@ function FilterSidebar({ filters, setFilters, facets, onReset, className = '' })
         <div className="font-semibold text-slate-900 flex items-center gap-2"><Filter className="w-4 h-4 text-teal-600" /> Filters</div>
         <button onClick={onReset} className="text-xs text-teal-700 hover:underline">Reset</button>
       </div>
-      <FilterRadio label="Availability" value={filters.availability} onChange={v => set('availability', v)}
-        options={[{ v: '', l: 'All' }, { v: 'available', l: 'Available only' }, { v: 'unavailable', l: 'Unavailable' }]} />
+      <FilterRadio label="Availability" value={filters.availability} onChange={v => set('availability', v)} options={[{ v: '', l: 'All' }, { v: 'available', l: 'Available only' }, { v: 'unavailable', l: 'Unavailable' }]} />
       <FilterSelect label="Distribution Firm" value={filters.firm} onChange={v => set('firm', v)} options={facets.firms} />
       <FilterSelect label="Company" value={filters.company} onChange={v => set('company', v)} options={facets.companies} />
       <FilterSelect label="Salt / Composition" value={filters.salt} onChange={v => set('salt', v)} options={facets.salts} />
@@ -342,31 +301,7 @@ function FilterSidebar({ filters, setFilters, facets, onReset, className = '' })
     </aside>
   );
 }
-function FilterSelect({ label, value, onChange, options = [] }) {
-  return (
-    <div className="mb-3">
-      <div className="text-xs font-medium text-slate-600 mb-1">{label}</div>
-      <select value={value} onChange={e => onChange(e.target.value)}
-        className="w-full text-sm rounded-lg border border-slate-200 bg-white px-2 py-2 focus:outline-none focus:border-teal-400">
-        <option value="">All</option>
-        {options.map(o => <option key={o} value={o}>{o}</option>)}
-      </select>
-    </div>
-  );
-}
-function FilterRadio({ label, value, onChange, options }) {
-  return (
-    <div className="mb-3">
-      <div className="text-xs font-medium text-slate-600 mb-1">{label}</div>
-      <div className="flex flex-col gap-1">
-        {options.map(o => (
-          <label key={o.v} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-            <input type="radio" checked={value === o.v} onChange={() => onChange(o.v)} className="accent-teal-600" />{o.l}
-          </label>
-        ))}
-      </div>
-    </div>
-  );
-}
+function FilterSelect({ label, value, onChange, options = [] }) { return (<div className="mb-3"><div className="text-xs font-medium text-slate-600 mb-1">{label}</div><select value={value} onChange={e => onChange(e.target.value)} className="w-full text-sm rounded-lg border border-slate-200 bg-white px-2 py-2 focus:outline-none focus:border-teal-400"><option value="">All</option>{options.map(o => <option key={o} value={o}>{o}</option>)}</select></div>); }
+function FilterRadio({ label, value, onChange, options }) { return (<div className="mb-3"><div className="text-xs font-medium text-slate-600 mb-1">{label}</div><div className="flex flex-col gap-1">{options.map(o => (<label key={o.v} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer"><input type="radio" checked={value === o.v} onChange={() => onChange(o.v)} className="accent-teal-600" />{o.l}</label>))}</div></div>); }
 
 export default App;

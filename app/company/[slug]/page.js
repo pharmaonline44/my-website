@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Building2, ArrowLeft } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '@/components/site-chrome';
+import StructuredData from '@/components/structured-data';
 import { getDb } from '@/lib/db';
 import { slugify } from '@/lib/seedData';
 import { AvailabilityPill } from '@/components/product-card';
@@ -37,6 +38,7 @@ export default async function CompanyPage({ params }) {
   return (
     <div className="min-h-screen bg-white">
       <SiteHeader />
+      <StructuredData type="company" params={{ slug }} />
       <section className="hero-gradient border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-10">
           <Link href="/companies" className="text-sm text-teal-700 hover:underline flex items-center gap-1 mb-3"><ArrowLeft className="w-3.5 h-3.5" /> All companies</Link>
