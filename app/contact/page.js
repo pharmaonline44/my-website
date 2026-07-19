@@ -1,4 +1,10 @@
+export const metadata = {
+  title: "Contact",
+};
 
+export default function ContactPage() {
+  return <h1>Contact</h1>;
+}
 
 /*
 import { Phone, Mail, MapPin, MessageCircle, Clock, Building2, ShieldCheck } from 'lucide-react';
@@ -76,7 +82,3 @@ function ContactItem({ icon: Icon, label, value, href, green }) {
   return href ? <a href={href} className="flex items-start gap-3 group hover:text-teal-700">{inner}</a> : <div className="flex items-start gap-3">{inner}</div>;
 }
 */
-
-export default function ContactPage() {
-  return <h1>Contact Page</h1>;
-}
