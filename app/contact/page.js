@@ -1,3 +1,6 @@
+
+
+/*
 import { Phone, Mail, MapPin, MessageCircle, Clock, Building2, ShieldCheck } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '@/components/site-chrome';
 import StructuredData from '@/components/structured-data';
@@ -71,4 +74,9 @@ function ContactItem({ icon: Icon, label, value, href, green }) {
   const cls = `w-10 h-10 rounded-lg ${green ? 'bg-emerald-50 border-emerald-100 text-emerald-700' : 'bg-teal-50 border-teal-100 text-teal-700'} border flex items-center justify-center flex-shrink-0`;
   const inner = (<><div className={cls}><Icon className="w-5 h-5" /></div><div><div className="text-[11px] uppercase tracking-wider text-slate-500">{label}</div><div className="font-medium text-slate-900">{value}</div></div></>);
   return href ? <a href={href} className="flex items-start gap-3 group hover:text-teal-700">{inner}</a> : <div className="flex items-start gap-3">{inner}</div>;
+}
+*/
+
+export default function ContactPage() {
+  return <h1>Contact Page</h1>;
 }
